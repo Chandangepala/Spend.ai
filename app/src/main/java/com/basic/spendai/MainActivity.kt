@@ -54,6 +54,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+    }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
+    companion object {
+        /** The user is in the app right now, so a check-in shouldn't open on top of it. */
+        @Volatile
+        internal var inFront = false
+            private set
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

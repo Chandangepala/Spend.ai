@@ -8,9 +8,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import com.basic.spendai.reminders.CheckIn
+import java.time.LocalDate
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -69,6 +72,29 @@ class SettingsRepository(context: Context) {
         dataStore.edit { it[LAST_REMINDER_DAY_KEY] = day }
     }
 
+    /** Full-screen check-in instead of the reminder notification; off until the user turns it on. */
+    val checkInEnabled: Flow<Boolean> = dataStore.data.map { it[CHECK_IN_ENABLED_KEY] ?: false }
+
+    suspend fun setCheckInEnabled(enabled: Boolean) {
+        dataStore.edit { it[CHECK_IN_ENABLED_KEY] = enabled }
+    }
+
+    /** How often the latest day's check-in was put off, waited or came back. */
+    val checkInDay: Flow<CheckIn.Day?> = dataStore.data.map { CheckIn.Day.decode(it[CHECK_IN_DAY_KEY]) }
+
+    suspend fun setCheckInDay(day: CheckIn.Day) {
+        dataStore.edit { it[CHECK_IN_DAY_KEY] = day.encode() }
+    }
+
+    /** Days (ISO dates) the user said they spent nothing; only the last week is kept. */
+    val spentNothingDays: Flow<Set<String>> = dataStore.data.map { it[SPENT_NOTHING_KEY].orEmpty() }
+
+    suspend fun addSpentNothingDay(day: LocalDate) {
+        val oldest = day.minusDays(7).toString()
+        // ISO dates sort as text.
+        dataStore.edit { it[SPENT_NOTHING_KEY] = it[SPENT_NOTHING_KEY].orEmpty().filter { d -> d >= oldest }.toSet() + day.toString() }
+    }
+
     /** The user tapped "Not now" on Home's one-time Gemma offer (Settings still has the download). */
     val gemmaOfferDismissed: Flow<Boolean> = dataStore.data.map { it[GEMMA_OFFER_DISMISSED_KEY] ?: false }
 
@@ -89,6 +115,9 @@ class SettingsRepository(context: Context) {
         val GEMMA_OFFER_DISMISSED_KEY = booleanPreferencesKey("gemma_offer_dismissed")
         val REMINDER_ENABLED_KEY = booleanPreferencesKey("reminder_enabled")
         val REMINDER_MINUTES_KEY = intPreferencesKey("reminder_minutes")
+        val CHECK_IN_ENABLED_KEY = booleanPreferencesKey("check_in_enabled")
+        val CHECK_IN_DAY_KEY = stringPreferencesKey("check_in_day")
+        val SPENT_NOTHING_KEY = stringSetPreferencesKey("spent_nothing_days")
         val LAST_REMINDER_DAY_KEY = stringPreferencesKey("last_reminder_day")
     }
 }

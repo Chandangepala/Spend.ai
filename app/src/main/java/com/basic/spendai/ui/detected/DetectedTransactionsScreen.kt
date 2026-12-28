@@ -258,7 +258,7 @@ fun DetectedReview(
 }
 
 @Composable
-private fun EditTitleDialog(
+internal fun EditTitleDialog(
     initial: String,
     /** False when the SMS named no merchant, so there's nothing to remember the title for. */
     canRemember: Boolean,
@@ -307,7 +307,7 @@ private const val MAX_TITLE_CHARS = 60
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetectedItem(
+internal fun DetectedItem(
     detection: DetectedTransaction,
     title: String?,
     hiddenMode: Boolean,
