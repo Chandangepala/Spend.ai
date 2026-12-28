@@ -81,6 +81,7 @@ fun ActivityScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val hidden by viewModel.hiddenDetections.collectAsStateWithLifecycle()
+    val detectionTitles by viewModel.detectionTitles.collectAsStateWithLifecycle()
     var showHidden by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
@@ -106,6 +107,7 @@ fun ActivityScreen(
                 ActivitySection.Review -> DetectedReview(
                     detections = state.pendingDetections,
                     hidden = hidden,
+                    titles = detectionTitles,
                     showHidden = showHidden,
                     onShowHiddenChange = { showHidden = it },
                     onAccept = viewModel::acceptDetection,

@@ -13,17 +13,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -36,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,7 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -86,7 +93,10 @@ fun DetectedTransactionsScreen(
     onBack: () -> Unit,
     hidden: List<DetectedTransaction> = emptyList(),
     onRestore: (DetectedTransaction) -> Unit = {},
-    onRename: (DetectedTransaction, String) -> Unit = { _, _ -> },
+    /** Titles the user typed for single detections, by id; shown instead of the merchant. */
+    titles: Map<Long, String> = emptyMap(),
+    /** New title, and whether to use it for this merchant's other and future SMS too. */
+    onRename: (DetectedTransaction, String, Boolean) -> Unit = { _, _, _ -> },
     findDuplicate: suspend (amount: Double, timestamp: Long) -> Expense? = { _, _ -> null },
 ) {
     var showHidden by rememberSaveable { mutableStateOf(false) }
@@ -129,6 +139,7 @@ fun DetectedTransactionsScreen(
             onAcceptAll = onAcceptAll,
             onRestore = onRestore,
             onRename = onRename,
+            titles = titles,
             findDuplicate = findDuplicate,
             showToolbar = false,
             modifier = Modifier.padding(innerPadding),
@@ -151,11 +162,12 @@ fun DetectedReview(
     onDismiss: (DetectedTransaction) -> Unit,
     onAcceptAll: () -> Unit,
     onRestore: (DetectedTransaction) -> Unit,
-    onRename: (DetectedTransaction, String) -> Unit,
+    onRename: (DetectedTransaction, String, Boolean) -> Unit,
     findDuplicate: suspend (amount: Double, timestamp: Long) -> Expense?,
     showToolbar: Boolean,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(20.dp),
+    titles: Map<Long, String> = emptyMap(),
 ) {
     val shown = if (showHidden) hidden else detections
     val scope = rememberCoroutineScope()
@@ -210,6 +222,7 @@ fun DetectedReview(
         items(shown, key = { it.id }) { detection ->
             DetectedItem(
                 detection = detection,
+                title = titles[detection.id] ?: detection.merchant,
                 hiddenMode = showHidden,
                 onAccept = { category -> acceptChecked(detection, category) },
                 onDismiss = { onDismiss(detection) },
@@ -232,10 +245,11 @@ fun DetectedReview(
     }
 
     renaming?.let { detection ->
-        RenameDialog(
-            initial = detection.merchant.orEmpty(),
-            onSave = { name ->
-                onRename(detection, name)
+        EditTitleDialog(
+            initial = (titles[detection.id] ?: detection.merchant).orEmpty(),
+            canRemember = detection.merchant != null || detection.rawMerchant != null,
+            onSave = { title, remember ->
+                onRename(detection, title, remember)
                 renaming = null
             },
             onCancel = { renaming = null },
@@ -244,23 +258,58 @@ fun DetectedReview(
 }
 
 @Composable
-private fun RenameDialog(initial: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+private fun EditTitleDialog(
+    initial: String,
+    /** False when the SMS named no merchant, so there's nothing to remember the title for. */
+    canRemember: Boolean,
+    onSave: (title: String, remember: Boolean) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var title by remember { mutableStateOf(initial) }
+    var rememberName by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Merchant name") },
+        title = { Text("Edit title") },
         text = {
-            OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(MAX_TITLE_CHARS) },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (canRemember) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = rememberName, role = Role.Switch, onValueChange = { rememberName = it }),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Use this name for future SMS from this merchant",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = rememberName, onCheckedChange = null)
+                    }
+                }
+            }
         },
-        confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(title, rememberName) }, enabled = title.isNotBlank()) { Text("Save") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
     )
 }
+
+private const val MAX_TITLE_CHARS = 60
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetectedItem(
     detection: DetectedTransaction,
+    title: String?,
     hiddenMode: Boolean,
     onAccept: (Category) -> Unit,
     onDismiss: () -> Unit,
@@ -271,7 +320,7 @@ private fun DetectedItem(
     // Re-keyed on the suggestion so a learned category from another accept shows up here too.
     var category by remember(detection.id, detection.suggestedCategory) { mutableStateOf(detection.suggestedCategory) }
     var menuOpen by remember { mutableStateOf(false) }
-    val decor = titleDecor(detection.merchant.orEmpty(), category)
+    val decor = titleDecor(title.orEmpty(), category)
 
     ClayCard(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -280,15 +329,37 @@ private fun DetectedItem(
                 Spacer(Modifier.size(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            detection.merchant ?: "Bank debit",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Row(
                             modifier = Modifier
                                 .weight(1f, fill = false)
-                                .clickable(enabled = !hiddenMode, onClickLabel = "Rename merchant", onClick = onRename),
-                        )
+                                .then(
+                                    if (hiddenMode) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(onClickLabel = "Edit title", onClick = onRename)
+                                            .heightIn(min = 40.dp)
+                                    }
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                title ?: "Bank debit",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (!hiddenMode) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = "Edit title",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp).size(16.dp),
+                                )
+                            }
+                        }
                         if (detection.aiState == AiState.AI_DONE) {
                             Spacer(Modifier.size(6.dp))
                             AiBadge()

@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -476,10 +477,25 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { detectedDao.updateStatus(detection.id, DetectionStatus.PENDING) }
     }
 
-    /** Renames this row and remembers the name for the raw SMS merchant, so future SMS get it too. */
-    fun renameDetection(detection: DetectedTransaction, merchant: String) {
-        val name = merchant.trim()
+    private val _detectionTitles = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /**
+     * Titles typed for a single pending detection (id -> title), used when it's added. Kept out of the
+     * detection row so the AI pass can't overwrite them and category learning keeps the real merchant.
+     */
+    val detectionTitles: StateFlow<Map<Long, String>> = _detectionTitles
+
+    /**
+     * Changes the title a detection will be added with. With [remember], it becomes the name of the raw
+     * SMS merchant instead, so other pending and future SMS from that merchant get it too.
+     */
+    fun renameDetection(detection: DetectedTransaction, title: String, remember: Boolean) {
+        val name = title.trim()
         if (name.isEmpty()) return
+        if (!remember) {
+            _detectionTitles.update { it + (detection.id to name) }
+            return
+        }
         viewModelScope.launch {
             // Rows saved before raw merchants were stored: recover the raw text from the SMS itself.
             val raw = detection.rawMerchant ?: SmsParser.parse(detection.body)?.rawMerchant
@@ -488,6 +504,7 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
                 raw?.let { correctionDao.upsertAlias(MerchantAlias(CategoryGuesser.merchantKey(it), name)) }
                 detectedDao.renamePending(raw, detection.merchant, name)
             }
+            _detectionTitles.update { it - detection.id }
         }
     }
 
@@ -505,14 +522,17 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissDetection(detection: DetectedTransaction) {
-        viewModelScope.launch { detectedDao.updateStatus(detection.id, DetectionStatus.DISMISSED) }
+        viewModelScope.launch {
+            detectedDao.updateStatus(detection.id, DetectionStatus.DISMISSED)
+            _detectionTitles.update { it - detection.id }
+        }
     }
 
     private suspend fun accept(detection: DetectedTransaction, category: Category) {
         db.withTransaction {
             dao.insert(
                 Expense(
-                    title = detection.merchant ?: "Bank debit",
+                    title = _detectionTitles.value[detection.id] ?: detection.merchant ?: "Bank debit",
                     amount = detection.amount,
                     category = category,
                     timestamp = detection.timestamp,
@@ -536,6 +556,7 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
                 detectedDao.updatePendingCategory(merchant, category)
             }
         }
+        _detectionTitles.update { it - detection.id }
     }
 
     private companion object {
