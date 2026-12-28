@@ -183,6 +183,11 @@ fun SpendaiApp(
                 select(Tab.Home)
                 actions.add()
             }
+            ReminderTarget.SETTINGS -> {
+                openSettings()
+                onOpened()
+                return@LaunchedEffect
+            }
             null -> return@LaunchedEffect
         }
         if (current.lastOrNull() == SettingsRoute) current.removeLastOrNull()
@@ -336,6 +341,7 @@ private fun SettingsRoute(viewModel: ExpenseViewModel, onBack: () -> Unit) {
         reminder = reminder,
         onReminderEnabledChange = viewModel::setReminderEnabled,
         onReminderTimeChange = viewModel::setReminderTime,
+        onCheckInChange = viewModel::setCheckInEnabled,
         handleSystemBack = false,
     )
 }

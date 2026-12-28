@@ -73,6 +73,7 @@ fun SettingsScreen(
     reminder: ReminderUiState = ReminderUiState(),
     onReminderEnabledChange: (Boolean) -> Unit = {},
     onReminderTimeChange: (Int) -> Unit = {},
+    onCheckInChange: (Boolean) -> Unit = {},
     /** False inside the app's navigation, which handles system back (with predictive back). */
     handleSystemBack: Boolean = true,
 ) {
@@ -131,7 +132,7 @@ fun SettingsScreen(
                 }
             }
             item {
-                ReminderRow(reminder = reminder, onEnabledChange = onReminderEnabledChange, onTimeChange = onReminderTimeChange)
+                ReminderRow(reminder, onReminderEnabledChange, onReminderTimeChange, onCheckInChange)
             }
             item {
                 InsightsNotifyRow(enabled = insightsNotify, onChange = onInsightsNotifyChange)

@@ -18,7 +18,9 @@ import com.basic.spendai.ai.InsightWriter
 import com.basic.spendai.ai.GemmaModel
 import com.basic.spendai.ai.GemmaState
 import com.basic.spendai.ai.CoachWriter
+import com.basic.spendai.reminders.CheckIn
 import com.basic.spendai.reminders.DailyReminder
+import com.basic.spendai.ui.checkin.CheckInUi
 import com.basic.spendai.reminders.ReminderReceiver
 import com.basic.spendai.budgets.BudgetLevel
 import com.basic.spendai.budgets.BudgetMath
@@ -57,6 +59,7 @@ import com.basic.spendai.stats.SpendAnswer
 import com.basic.spendai.stats.SpendQueryExecutor
 import com.basic.spendai.ui.home.InsightUi
 import com.basic.spendai.ui.home.orderCategories
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -106,6 +109,8 @@ data class ReminderUiState(
     val enabled: Boolean = false,
     val minutes: Int = DailyReminder.DEFAULT_MINUTES,
     val suggested: Int? = null,
+    /** Opens the full-screen check-in at that time instead of a notification. */
+    val checkIn: Boolean = false,
 )
 
 /** One question and its answer on the Ask screen. */
@@ -283,8 +288,9 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             dao.observeAll().map { all ->
                 DailyReminder.suggestMinutes(all.map { it.timestamp }, java.time.Instant.now(), java.time.ZoneId.systemDefault())
             },
-        ) { enabled, minutes, suggested ->
-            ReminderUiState(enabled, minutes ?: suggested ?: DailyReminder.DEFAULT_MINUTES, suggested)
+            settings.checkInEnabled,
+        ) { enabled, minutes, suggested, checkIn ->
+            ReminderUiState(enabled, minutes ?: suggested ?: DailyReminder.DEFAULT_MINUTES, suggested, checkIn)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReminderUiState())
 
     init {
@@ -299,6 +305,41 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             settings.setReminderEnabled(enabled)
             ReminderReceiver.reschedule(getApplication())
         }
+    }
+
+    fun setCheckInEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settings.setCheckInEnabled(enabled)
+            ReminderReceiver.reschedule(getApplication())
+        }
+    }
+
+    /** The check-in screen's content; null until it has loaded. */
+    val checkIn: StateFlow<CheckInUi?> =
+        combine(dao.observeAll(), detectedDao.observePending(), settings.spentNothingDays, settings.checkInDay) { all, pending, nothing, saved ->
+            val now = java.time.ZonedDateTime.now()
+            val today = now.toLocalDate()
+            val todayStart = CheckIn.startOf(today, now.zone)
+            val recent = CheckIn.recentSms(pending, today, now.zone)
+            val spentToday = all.filter { it.timestamp >= todayStart }
+            CheckInUi(
+                recentSms = recent,
+                pendingCount = pending.size,
+                smsFromToday = recent.any { it.timestamp >= todayStart },
+                todayCount = spentToday.size,
+                todayTotal = spentToday.sumOf { it.amount },
+                offerYesterday = CheckIn.offerYesterday(
+                    all.map { it.timestamp }, pending.map { it.timestamp }, today.minusDays(1).toString() in nothing, today, now.zone,
+                ),
+                yesterday = CheckIn.startOf(today.minusDays(1), now.zone),
+                laterLeft = CheckIn.MAX_LATER - CheckIn.today(saved, today).later,
+                laterComesBack = CheckIn.retryIsToday(now),
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun markSpentNothing(day: java.time.LocalDate) {
+        // Outlives the check-in screen, which closes right after this.
+        CoroutineScope(Dispatchers.IO).launch { settings.addSpentNothingDay(day) }
     }
 
     fun setReminderTime(minutes: Int) {
@@ -380,9 +421,9 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { settings.setAiEnabled(enabled) }
     }
 
-    fun addExpense(title: String, amount: Double, category: Category) {
+    fun addExpense(title: String, amount: Double, category: Category, timestamp: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
-            dao.insert(Expense(title = title.trim(), amount = amount, category = category))
+            dao.insert(Expense(title = title.trim(), amount = amount, category = category, timestamp = timestamp))
         }
     }
 

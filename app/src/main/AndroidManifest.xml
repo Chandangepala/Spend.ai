@@ -10,6 +10,9 @@
     <!-- Re-arms the daily reminder after a restart (alarms don't survive one). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Optional full-screen daily check-in: lets it open over other apps (the user allows it in Android's settings). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Lets the quick-entry mic find the speech recognizer (package visibility, API 30+). -->
     <queries>
         <intent>
@@ -52,6 +55,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The daily check-in: its own task, so closing it returns to whatever the user was doing. -->
+        <activity
+            android:name=".reminders.CheckInActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.checkin"
+            android:theme="@style/Theme.Spendai" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

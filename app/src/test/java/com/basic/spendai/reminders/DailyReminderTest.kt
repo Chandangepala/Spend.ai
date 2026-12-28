@@ -31,6 +31,12 @@ class DailyReminderTest {
     }
 
     @Test
+    fun aDayMarkedSpentNothingCountsAsLogged() {
+        assertNull(DailyReminder.message(0, 0, 0.0, emptyList(), inr, spentNothing = true))
+        assertEquals(ReminderTarget.REVIEW, DailyReminder.message(0, 1, 9.0, emptyList(), inr, spentNothing = true)!!.target)
+    }
+
+    @Test
     fun smsSpendsWaitingComeFirstEvenAfterLogging() {
         val m = DailyReminder.message(loggedToday = 3, pendingCount = 2, pendingTotal = 1240.0, budgets = emptyList(), currency = inr)!!
         assertEquals(ReminderTarget.REVIEW, m.target)

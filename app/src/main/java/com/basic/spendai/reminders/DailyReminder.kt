@@ -12,7 +12,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /** Where tapping the reminder takes the user. */
-enum class ReminderTarget { ADD, REVIEW }
+enum class ReminderTarget { ADD, REVIEW, SETTINGS }
 
 data class ReminderMessage(val title: String, val text: String, val target: ReminderTarget)
 
@@ -41,6 +41,8 @@ object DailyReminder {
         pendingTotal: Double,
         budgets: List<BudgetProgress>,
         currency: AppCurrency,
+        /** The user said they spent nothing today, which counts as logged. */
+        spentNothing: Boolean = false,
     ): ReminderMessage? {
         val (title, text, target) = when {
             pendingCount > 0 -> Triple(
@@ -48,7 +50,7 @@ object DailyReminder {
                 "${formatCurrency(pendingTotal, currency)} from your bank SMS, waiting for you to confirm.",
                 ReminderTarget.REVIEW,
             )
-            loggedToday == 0 -> Triple(
+            loggedToday == 0 && !spentNothing -> Triple(
                 "Add today's spending?",
                 "Nothing logged today yet. One line does it, like \"lunch 250, auto 80\".",
                 ReminderTarget.ADD,
