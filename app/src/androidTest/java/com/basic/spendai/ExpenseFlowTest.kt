@@ -1,13 +1,17 @@
 package com.basic.spendai
 
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -66,7 +70,7 @@ class ExpenseFlowTest {
     fun addAndDeleteExpenses_updatesListAndTotal() {
         waitUntilOne(hasText("No expenses yet"))
 
-        addExpense("Lunch", "12.50", "Food")
+        addExpense("Lunch", "12.50", "Dining & Drinks")
         waitUntilAny(hasText(formatCurrency(12.5, AppCurrency.USD)))
 
         addExpense("Metro", "3", "Transport")
@@ -74,8 +78,57 @@ class ExpenseFlowTest {
         composeRule.onNodeWithText("2 transactions", useUnmergedTree = true).assertExists()
 
         composeRule.onNodeWithText("Lunch", useUnmergedTree = true).performTouchInput { swipeLeft() }
+        waitUntilOne(hasText("Delete"))
+        composeRule.onNodeWithText("Delete", useUnmergedTree = true).performClick()
         waitUntilGone(hasText("Lunch"))
         waitUntilAny(hasText(formatCurrency(3.0, AppCurrency.USD)))
+        composeRule.onNodeWithText("1 transaction", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun swipeDelete_canBeUndoneWithinThreeSeconds() {
+        addExpense("Lunch", "12.50", "Dining & Drinks")
+        waitUntilAny(hasText(formatCurrency(12.5, AppCurrency.USD)))
+
+        composeRule.onNodeWithText("Lunch", useUnmergedTree = true).performTouchInput { swipeLeft() }
+        waitUntilOne(hasText("Delete"))
+        composeRule.onNodeWithText("Delete", useUnmergedTree = true).performClick()
+        waitUntilOne(hasText("Deleted \"Lunch\""))
+        composeRule.onNodeWithText("Undo").performClick()
+
+        waitUntilAny(hasText("Lunch"))
+        waitUntilAny(hasText(formatCurrency(12.5, AppCurrency.USD)))
+        composeRule.onNodeWithText("1 transaction", useUnmergedTree = true).assertExists()
+        // The restored row must be back on screen, not left in its swiped-away position.
+        composeRule.onNodeWithText("Lunch", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun undoDisappearsAfterThreeSeconds() {
+        addExpense("Lunch", "12.50", "Dining & Drinks")
+        waitUntilAny(hasText(formatCurrency(12.5, AppCurrency.USD)))
+
+        composeRule.onNodeWithText("Lunch", useUnmergedTree = true).performTouchInput { swipeLeft() }
+        waitUntilOne(hasText("Delete"))
+        composeRule.onNodeWithText("Delete", useUnmergedTree = true).performClick()
+        waitUntilOne(hasText("Undo"))
+        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasText("Undo")).fetchSemanticsNodes().isEmpty() }
+        waitUntilOne(hasText("No expenses yet"))
+    }
+
+    @Test
+    fun tappingAnExpense_editsItInPlace() {
+        addExpense("Lunch", "12.50", "Dining & Drinks")
+        waitUntilAny(hasText(formatCurrency(12.5, AppCurrency.USD)))
+
+        composeRule.onNodeWithText("Lunch", useUnmergedTree = true).performClick()
+        waitUntilOne(hasText("Edit expense"))
+        composeRule.onNode(hasSetTextAction() and hasText("12.5")).performTextClearance()
+        composeRule.onNode(hasSetTextAction() and hasText("Amount")).performTextInput("20")
+        composeRule.onNodeWithText("Save changes", useUnmergedTree = true).performClick()
+
+        waitUntilAny(hasText(formatCurrency(20.0, AppCurrency.USD)))
+        waitUntilGone(hasText(formatCurrency(12.5, AppCurrency.USD)))
         composeRule.onNodeWithText("1 transaction", useUnmergedTree = true).assertExists()
     }
 
@@ -90,11 +143,13 @@ class ExpenseFlowTest {
 
     @Test
     fun changingCurrencyInSettings_updatesShownAmounts() {
-        addExpense("Lunch", "12.50", "Food")
+        addExpense("Lunch", "12.50", "Dining & Drinks")
         waitUntilAny(hasText(formatCurrency(12.5, AppCurrency.USD)))
 
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        waitUntilOne(hasText("Euro"))
+        // Settings is a lazy list; the AI and SMS rows push the currencies below the fold on small screens.
+        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Euro"))
         composeRule.onNode(hasClickAction() and hasText("Euro")).performClick()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
